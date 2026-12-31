@@ -1,0 +1,658 @@
+<title>Neural Network Playground</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Layout: lab bench, same family as the Perceptron Playground. Top-left = network diagram + controls, top-right = loss + truth table, bottom = one map per neuron. */
+:root {
+  --bg: #f5f7fa;
+  --panel: #ffffff;
+  --fg: #17202b;
+  --muted: #5b6878;
+  --line: #d9e0e8;
+  --accent: #2456d6;
+  --pos: #2456d6;
+  --pos-soft: rgba(36, 86, 214, 0.12);
+  --neg: #d4651f;
+  --neg-soft: rgba(212, 101, 31, 0.12);
+  --ok: #1f8a4c;
+  --bad: #c43a3a;
+  --font-display: "Space Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f141b; --panel: #161d27; --fg: #e6ebf2; --muted: #93a0b2; --line: #2a3442;
+    --accent: #7ea2ff; --pos: #7ea2ff; --pos-soft: rgba(126, 162, 255, 0.16);
+    --neg: #f39a5c; --neg-soft: rgba(243, 154, 92, 0.16); --ok: #4fc483; --bad: #ff7b7b;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f141b; --panel: #161d27; --fg: #e6ebf2; --muted: #93a0b2; --line: #2a3442;
+  --accent: #7ea2ff; --pos: #7ea2ff; --pos-soft: rgba(126, 162, 255, 0.16);
+  --neg: #f39a5c; --neg-soft: rgba(243, 154, 92, 0.16); --ok: #4fc483; --bad: #ff7b7b;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 48px;
+}
+.wrap { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+header h1 { font-family: var(--font-display); font-size: 2rem; margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
+header p { margin: 4px 0 0; color: var(--muted); max-width: 72ch; }
+code, .mono { font-family: var(--font-mono); font-size: 0.92em; }
+.presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.preset {
+  font: inherit; text-align: left; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--fg);
+  border-radius: 9px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 200px;
+}
+.preset b { font-family: var(--font-display); font-size: 0.98rem; }
+.preset span { font-size: 0.8rem; color: var(--muted); font-family: var(--font-mono); }
+.preset[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--pos-soft); }
+.grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 20px; }
+@media (max-width: 900px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.panel h2 { font-family: var(--font-display); font-size: 1.05rem; margin: 0; }
+.label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600; }
+.hint { color: var(--muted); font-size: 0.85rem; margin: 0; }
+svg text { fill: var(--fg); font-family: var(--font-mono); }
+svg .muted { fill: var(--muted); }
+.diagram-box { overflow-x: auto; }
+.diagram-box svg { width: 100%; min-width: 520px; height: auto; display: block; }
+.node-bg { fill: var(--panel); stroke: var(--fg); stroke-width: 1.5; }
+.node-fill { fill: var(--accent); }
+.edge.pos { stroke: var(--pos); } .edge.neg { stroke: var(--neg); }
+.clickable { cursor: pointer; }
+.clickable:hover .node-bg { stroke: var(--accent); stroke-width: 2.5; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.field { display: flex; flex-direction: column; gap: 4px; }
+select, button.btn {
+  font: inherit; font-size: 0.9rem; border-radius: 7px; border: 1px solid var(--line);
+  background: var(--panel); color: var(--fg); padding: 7px 12px;
+}
+button.btn { cursor: pointer; font-weight: 500; }
+button.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--panel); min-width: 120px; }
+button.btn:hover, .preset:hover { border-color: var(--accent); }
+button:focus-visible, select:focus-visible, .clickable:focus-visible, tr:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.status { font-family: var(--font-mono); font-size: 0.85rem; padding: 8px 12px; border-radius: 7px; background: var(--pos-soft); }
+.status.done { background: color-mix(in srgb, var(--ok) 15%, transparent); }
+.status.stuck { background: var(--neg-soft); }
+.weights { font-family: var(--font-mono); font-size: 0.8rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.weights pre { margin: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; overflow-x: auto; }
+.weights .pos { color: var(--pos); } .weights .neg { color: var(--neg); }
+.loss-box svg { width: 100%; height: auto; display: block; }
+.loss-line { fill: none; stroke: var(--accent); stroke-width: 2; }
+.loss-area { fill: var(--pos-soft); }
+.gridline { stroke: var(--line); stroke-width: 1; }
+.table-box { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-family: var(--font-mono); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+th { text-align: left; font-family: var(--font-body); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+td { padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+tbody tr { cursor: pointer; }
+tbody tr:hover td { background: var(--bg); }
+tbody tr.sel td { background: var(--pos-soft); }
+.ok { color: var(--ok); font-weight: 600; } .bad { color: var(--bad); font-weight: 600; }
+.maps { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+.map-layer { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.map-row { display: flex; flex-wrap: wrap; gap: 12px; }
+.map { display: flex; flex-direction: column; gap: 4px; align-items: center; }
+.map canvas { width: 132px; height: 132px; border-radius: 6px; border: 1px solid var(--line); image-rendering: auto; }
+.map span { font-family: var(--font-mono); font-size: 0.78rem; color: var(--muted); }
+.scale { display: flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: 0.75rem; color: var(--muted); }
+.scale i { display: inline-block; width: 120px; height: 10px; border-radius: 3px; border: 1px solid var(--line); background: linear-gradient(90deg, var(--panel), var(--accent)); }
+.explain { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.explain div { min-width: 0; }
+.explain p { margin: 4px 0 0; font-size: 0.88rem; color: var(--muted); max-width: 60ch; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.steps li { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); min-width: 0; }
+.step-head { display: flex; align-items: center; gap: 8px; }
+.steps .num { font-family: var(--font-display); font-weight: 700; flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: var(--panel); display: grid; place-items: center; font-size: 0.85rem; }
+.steps h3 { margin: 0; font-family: var(--font-display); font-size: 0.95rem; }
+.steps p { margin: 0; font-size: 0.83rem; color: var(--muted); }
+.calc { font-family: var(--font-mono); font-size: 0.8rem; line-height: 1.7; overflow-x: auto; white-space: nowrap; }
+.calc .pos { color: var(--pos); } .calc .neg { color: var(--neg); }
+.steps-top { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; justify-content: space-between; }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Neural Network Playground</h1>
+    <p>A live copy of <code>network.py</code>. Same three networks, same sigmoid neurons, same backpropagation. Pick one, press Train, and watch the loss fall and each neuron's map take shape.</p>
+  </header>
+
+  <div class="presets" id="presets" role="group" aria-label="Network">
+    <button class="preset" data-preset="n1and"><b>1 perceptron · 1 layer</b><span>2 → 1 · learns AND</span></button>
+    <button class="preset" data-preset="n2andor"><b>2 perceptrons · 1 layer</b><span>2 → 2 · learns AND + OR</span></button>
+    <button class="preset" data-preset="n3xor"><b>4 perceptrons · 2 layers</b><span>2 → 3 → 1 · learns XOR</span></button>
+    <button class="preset" data-preset="n4xor"><b>7 perceptrons · 3 layers</b><span>2 → 3 → 3 → 1 · learns XOR</span></button>
+    <button class="preset" data-preset="n1xor"><b>1 perceptron on XOR</b><span>2 → 1 · fails, for contrast</span></button>
+  </div>
+
+  <div class="grid">
+    <section class="panel" aria-label="Network">
+      <h2>The network</h2>
+      <p class="hint">Node fill = how strongly the neuron fires (0 to 1) for the input shown. Edge thickness = weight size; blue positive, orange negative. Click <b>x1</b> / <b>x2</b> or a table row to change the input.</p>
+      <div class="diagram-box"><svg id="diagram" viewBox="0 0 640 320" role="img" aria-label="Network diagram"></svg></div>
+      <div class="controls">
+        <button class="btn primary" id="btnTrain">Train</button>
+        <button class="btn" id="btnEpoch">+1 epoch</button>
+        <button class="btn" id="btnReset">Reset</button>
+        <div class="field">
+          <label class="label" for="lr">Learning rate</label>
+          <select id="lr"><option>0.1</option><option selected>0.5</option><option>1</option><option>2</option></select>
+        </div>
+        <div class="field">
+          <label class="label" for="seed">Seed</label>
+          <select id="seed"><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option></select>
+        </div>
+      </div>
+      <div class="status" id="status"></div>
+      <div>
+        <div class="label">Weights and biases</div>
+        <div class="weights" id="weights"></div>
+      </div>
+    </section>
+
+    <section class="panel" aria-label="Results">
+      <h2>Loss</h2>
+      <p class="hint">Mean squared error per epoch. 0.25 ≈ guessing, near 0 = solved.</p>
+      <div class="loss-box"><svg id="loss" viewBox="0 0 420 190" role="img" aria-label="Loss curve"></svg></div>
+      <h2>Truth table</h2>
+      <div class="table-box"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
+    </section>
+  </div>
+
+  <section class="panel" aria-label="Neuron maps">
+    <h2>What each neuron sees</h2>
+    <p class="hint">Each square is the whole input plane, x1 left→right and x2 bottom→top, from −0.25 to 1.25. Colour = that neuron's output at every point. Dots are the four training inputs (filled = target 1). Hidden neurons each draw one soft line; the output neuron combines them.</p>
+    <div class="scale"><span>0</span><i></i><span>1</span></div>
+    <div class="maps" id="maps"></div>
+  </section>
+
+  <section class="panel" aria-label="How the network works">
+    <h2>How the whole network works, step by step</h2>
+    <p class="hint">One training step on the input shown in the diagram, with live numbers. Click a truth-table row or x1 / x2 to change the input; press Train and watch the numbers move.</p>
+    <ol class="steps" id="flow"></ol>
+  </section>
+
+  <section class="panel" aria-label="Inside one neuron">
+    <div class="steps-top">
+      <div>
+        <h2>Inside one neuron, step by step</h2>
+        <p class="hint">Every neuron is a perceptron with a sigmoid. Live numbers for the input shown in the diagram.</p>
+      </div>
+      <div class="field">
+        <label class="label" for="neuron">Neuron</label>
+        <select id="neuron"></select>
+      </div>
+    </div>
+    <ol class="steps" id="steps"></ol>
+  </section>
+
+</div>
+
+<script>
+(function () {
+  // ---------- data (same as network.py) ----------
+  const X = [[0, 0], [0, 1], [1, 0], [1, 1]];
+  const T = {
+    AND: [[0], [0], [0], [1]],
+    OR: [[0], [1], [1], [1]],
+    XOR: [[0], [1], [1], [0]],
+    AND_OR: [[0, 0], [0, 1], [0, 1], [1, 1]]
+  };
+  const PRESETS = {
+    n1and:   { sizes: [2, 1],    targets: "AND",    names: ["AND"],       epochs: 5000 },
+    n2andor: { sizes: [2, 2],    targets: "AND_OR", names: ["AND", "OR"], epochs: 5000 },
+    n3xor:   { sizes: [2, 3, 1], targets: "XOR",    names: ["XOR"],       epochs: 10000 },
+    n4xor:   { sizes: [2, 3, 3, 1], targets: "XOR", names: ["XOR"],       epochs: 10000 },
+    n1xor:   { sizes: [2, 1],    targets: "XOR",    names: ["XOR"],       epochs: 5000 }
+  };
+
+  // ---------- tiny seeded random (JS stand-in for numpy's rng) ----------
+  function mulberry32(a) {
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // ---------- the network (mirrors Layer / Network in network.py) ----------
+  const sigmoid = z => 1 / (1 + Math.exp(-z));
+  const slope = a => a * (1 - a);
+
+  function makeNet(sizes, seed) {
+    const rnd = mulberry32(seed * 7919 + 17);
+    const layers = [];
+    for (let i = 1; i < sizes.length; i++) {
+      layers.push({
+        W: Array.from({ length: sizes[i] }, () => Array.from({ length: sizes[i - 1] }, () => rnd() * 2 - 1)),
+        b: new Array(sizes[i]).fill(0)
+      });
+    }
+    return { sizes, layers };
+  }
+
+  // Returns every layer's output, starting with the input itself: [x, hidden, ..., output]
+  function forward(net, x) {
+    const acts = [x];
+    let a = x;
+    for (const L of net.layers) {
+      a = L.W.map((row, j) => sigmoid(row.reduce((s, w, k) => s + w * a[k], L.b[j])));
+      acts.push(a);
+    }
+    return acts;
+  }
+
+  // One pass over all four samples. Returns the mean squared error.
+  function trainEpoch(net, Y, lr) {
+    let total = 0;
+    X.forEach((x, n) => {
+      const acts = forward(net, x);
+      const out = acts[acts.length - 1], y = Y[n];
+      total += out.reduce((s, o, k) => s + (o - y[k]) ** 2, 0) / out.length;
+      let delta = out.map((o, k) => (o - y[k]) * slope(o));
+      for (let i = net.layers.length - 1; i >= 0; i--) {
+        const L = net.layers[i], input = acts[i];
+        let below = null;
+        if (i > 0) below = input.map((a, j) => L.W.reduce((s, row, k) => s + row[j] * delta[k], 0) * slope(a));
+        L.W.forEach((row, k) => row.forEach((_, j) => { row[j] -= lr * delta[k] * input[j]; }));
+        L.b.forEach((_, k) => { L.b[k] -= lr * delta[k]; });
+        if (below) delta = below;
+      }
+    });
+    return total / X.length;
+  }
+
+  // ---------- state ----------
+  const s = { preset: "n3xor", sel: 1, running: false };
+  function reset() {
+    stop();
+    const p = PRESETS[s.preset];
+    s.p = p;
+    s.Y = T[p.targets];
+    s.lr = parseFloat(document.getElementById("lr").value);
+    s.net = makeNet(p.sizes, parseInt(document.getElementById("seed").value, 10));
+    s.losses = [];
+    s.x = X[s.sel].slice();
+    document.querySelectorAll(".preset").forEach(b => b.setAttribute("aria-pressed", b.dataset.preset === s.preset));
+    // fill the neuron picker: one option per neuron, e.g. "h1 (hidden layer)", "XOR (output layer)"
+    const opts = [], nL = s.net.layers.length;
+    s.net.layers.forEach((L, l) => L.W.forEach((_, j) => {
+      const isOut = l === nL - 1;
+      const where = isOut ? "output layer" : nL > 2 ? `hidden layer ${l + 1}` : "hidden layer";
+      opts.push(`<option value="${l}-${j}">${nodeName(l + 1, j)} (${where})</option>`);
+    }));
+    document.getElementById("neuron").innerHTML = opts.join("");
+    s.neuron = "0-0";
+    render();
+  }
+
+  // ---------- helpers ----------
+  const clean = v => (Math.abs(v) < 0.005 ? 0 : v);
+  const fmt = v => { v = clean(v); return (v >= 0 ? "+" : "") + v.toFixed(2); };
+  const sgn = v => (clean(v) >= 0 ? "pos" : "neg");
+  const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  function rgb(c) {
+    if (c.startsWith("#")) { const n = parseInt(c.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+    const m = c.match(/[\d.]+/g); return m ? m.slice(0, 3).map(Number) : [0, 0, 0];
+  }
+  // Name of neuron j in column l of sizes (l = 0 is the inputs).
+  // One hidden layer: h1, h2, h3. Two or more: h1.2 = hidden layer 1, neuron 2.
+  function nodeName(l, j) {
+    const last = s.net.sizes.length - 1;
+    if (l === 0) return `x${j + 1}`;
+    if (l === last) return s.p.names[j] || `out${j + 1}`;
+    return last > 2 ? `h${l}.${j + 1}` : `h${j + 1}`;
+  }
+  function correctRows() {
+    return X.filter((x, n) => { const o = forward(s.net, x).pop(); return o.every((v, k) => (v >= 0.5 ? 1 : 0) === s.Y[n][k]); }).length;
+  }
+
+  // ---------- render: diagram ----------
+  function renderDiagram() {
+    const sizes = s.net.sizes, acts = forward(s.net, s.x);
+    const W = 640, H = 320, cols = sizes.length;
+    const colX = i => 80 + i * ((W - 160) / (cols - 1));
+    const rowY = (n, j) => H / 2 + (j - (n - 1) / 2) * Math.min(96, (H - 80) / Math.max(1, n - 1));
+    const pos = sizes.map((n, i) => Array.from({ length: n }, (_, j) => [colX(i), rowY(n, j)]));
+    const R = 24;
+    let h = "";
+    // edges
+    s.net.layers.forEach((L, i) => {
+      L.W.forEach((row, k) => row.forEach((w, j) => {
+        const [x1, y1] = pos[i][j], [x2, y2] = pos[i + 1][k];
+        const width = 1 + 5 * Math.min(Math.abs(w), 4) / 4 * 1.6;
+        h += `<line class="edge ${sgn(w)}" x1="${x1 + R}" y1="${y1}" x2="${x2 - R}" y2="${y2}" stroke-width="${Math.min(width, 9).toFixed(2)}" stroke-linecap="round" opacity="0.85"><title>w = ${fmt(w)}</title></line>`;
+      }));
+    });
+    // layer captions
+    sizes.forEach((n, i) => {
+      const cap = i === 0 ? "inputs" : i === cols - 1 ? "output" : cols > 3 ? `hidden ${i}` : "hidden";
+      h += `<text class="muted" x="${colX(i)}" y="20" text-anchor="middle" font-size="12">${cap}</text>`;
+    });
+    // nodes
+    sizes.forEach((n, i) => pos[i].forEach(([cx, cy], j) => {
+      const a = acts[i][j];
+      const isInput = i === 0;
+      const name = nodeName(i, j);
+      const open = isInput ? `<g class="clickable" data-input="${j}" tabindex="0" role="button" aria-label="Toggle ${name}">` : "<g>";
+      h += open;
+      h += `<circle class="node-bg" cx="${cx}" cy="${cy}" r="${R}"/>`;
+      h += `<circle class="node-fill" cx="${cx}" cy="${cy}" r="${R - 2}" opacity="${(0.08 + 0.92 * a).toFixed(3)}"/>`;
+      const txtFill = a > 0.55 ? "var(--panel)" : "var(--fg)";
+      h += `<text x="${cx}" y="${cy + 5}" text-anchor="middle" font-size="13" font-weight="600" style="fill:${txtFill}">${isInput ? a : a.toFixed(2)}</text>`;
+      h += `</g>`;
+      h += `<text class="muted" x="${cx}" y="${cy - R - 6}" text-anchor="middle" font-size="12">${name}</text>`;
+      if (!isInput) h += `<text class="muted" x="${cx}" y="${cy + R + 16}" text-anchor="middle" font-size="11">b ${fmt(s.net.layers[i - 1].b[j])}</text>`;
+    }));
+    document.getElementById("diagram").innerHTML = h;
+  }
+
+  // ---------- render: weights ----------
+  function renderWeights() {
+    const sizes = s.net.sizes;
+    document.getElementById("weights").innerHTML = s.net.layers.map((L, i) => {
+      const head = `Layer ${i + 1}: ${sizes[i]} → ${sizes[i + 1]}`;
+      const rows = L.W.map((row, k) =>
+        `${nodeName(i + 1, k)}: ` + row.map((w, j) => `<span class="${sgn(w)}">${fmt(w)}</span>·${nodeName(i, j)}`).join(" ") + `  b <span class="${sgn(L.b[k])}">${fmt(L.b[k])}</span>`
+      ).join("\n");
+      return `<pre><b>${head}</b>\n${rows}</pre>`;
+    }).join("");
+  }
+
+  // ---------- render: loss ----------
+  function renderLoss() {
+    const W = 420, H = 190, L = 44, R = 12, Tp = 10, B = 28;
+    const maxE = s.p.epochs, maxY = 0.4;
+    const px = e => L + (e / maxE) * (W - L - R);
+    const py = v => Tp + (1 - Math.min(v, maxY) / maxY) * (H - Tp - B);
+    let h = "";
+    [0, 0.1, 0.2, 0.3, 0.4].forEach(v => {
+      h += `<line class="gridline" x1="${L}" x2="${W - R}" y1="${py(v)}" y2="${py(v)}"/>`;
+      h += `<text class="muted" x="${L - 6}" y="${py(v) + 4}" text-anchor="end" font-size="10">${v.toFixed(1)}</text>`;
+    });
+    [0, maxE / 2, maxE].forEach(e => h += `<text class="muted" x="${px(e)}" y="${H - 8}" text-anchor="middle" font-size="10">${e}</text>`);
+    h += `<text class="muted" x="${W - R}" y="${H - 8}" text-anchor="end" font-size="10" dy="-12">epoch</text>`;
+    const n = s.losses.length;
+    if (n > 1) {
+      const step = Math.max(1, Math.floor(n / 300));
+      const pts = [];
+      for (let i = 0; i < n; i += step) pts.push([px(i + 1), py(s.losses[i])]);
+      pts.push([px(n), py(s.losses[n - 1])]);
+      const line = pts.map(p => p.map(v => v.toFixed(1)).join(",")).join(" ");
+      h += `<polygon class="loss-area" points="${px(1)},${py(0)} ${line} ${px(n)},${py(0)}"/>`;
+      h += `<polyline class="loss-line" points="${line}"/>`;
+      const last = pts[pts.length - 1];
+      h += `<circle cx="${last[0]}" cy="${last[1]}" r="4" style="fill:var(--accent)"/>`;
+      h += `<text x="${Math.min(last[0], W - 70)}" y="${last[1] - 10}" font-size="11" font-weight="600">${s.losses[n - 1].toFixed(4)}</text>`;
+    } else {
+      h += `<text class="muted" x="${W / 2}" y="${H / 2}" text-anchor="middle" font-size="12">Press Train to start</text>`;
+    }
+    document.getElementById("loss").innerHTML = h;
+  }
+
+  // ---------- render: truth table ----------
+  function renderTable() {
+    const names = s.p.names;
+    document.getElementById("thead").innerHTML =
+      `<tr><th>x1</th><th>x2</th>${names.map(n => `<th>${n} target</th><th>raw</th><th>pred</th>`).join("")}<th></th></tr>`;
+    document.getElementById("tbody").innerHTML = X.map((x, n) => {
+      const out = forward(s.net, x).pop();
+      let allOk = true;
+      const cells = out.map((o, k) => {
+        const p = o >= 0.5 ? 1 : 0; if (p !== s.Y[n][k]) allOk = false;
+        return `<td>${s.Y[n][k]}</td><td>${o.toFixed(2)}</td><td>${p}</td>`;
+      }).join("");
+      const sel = x[0] === s.x[0] && x[1] === s.x[1];
+      return `<tr data-row="${n}" tabindex="0" class="${sel ? "sel" : ""}"><td>${x[0]}</td><td>${x[1]}</td>${cells}<td class="${allOk ? "ok" : "bad"}">${allOk ? "ok" : "wrong"}</td></tr>`;
+    }).join("");
+  }
+
+  // ---------- render: neuron maps ----------
+  function renderMaps() {
+    const sizes = s.net.sizes, wrap = document.getElementById("maps");
+    // build canvases once per network shape
+    const key = sizes.join("-") + s.preset;
+    if (wrap.dataset.key !== key) {
+      wrap.dataset.key = key;
+      wrap.innerHTML = sizes.slice(1).map((n, i) => {
+        const isOut = i === sizes.length - 2;
+        const title = isOut ? "Output layer" : `Hidden layer ${i + 1}`;
+        return `<div class="map-layer"><div class="label">${title}</div><div class="map-row">` +
+          Array.from({ length: n }, (_, j) => {
+            const name = nodeName(i + 1, j);
+            return `<div class="map"><canvas width="66" height="66" data-l="${i}" data-j="${j}"></canvas><span>${name}</span></div>`;
+          }).join("") + `</div></div>`;
+      }).join("");
+    }
+    const lo = rgb(css("--panel")), hi = rgb(css("--accent")), fg = rgb(css("--fg"));
+    const N = 66, min = -0.25, max = 1.25;
+    // one forward pass per pixel, shared by all canvases
+    const grid = [];
+    for (let py = 0; py < N; py++) for (let px = 0; px < N; px++) {
+      const x1 = min + (px + 0.5) / N * (max - min), x2 = max - (py + 0.5) / N * (max - min);
+      grid.push(forward(s.net, [x1, x2]));
+    }
+    wrap.querySelectorAll("canvas").forEach(cv => {
+      const l = +cv.dataset.l, j = +cv.dataset.j, ctx = cv.getContext("2d");
+      const img = ctx.createImageData(N, N);
+      grid.forEach((acts, p) => {
+        const a = acts[l + 1][j];
+        img.data[p * 4] = lo[0] + (hi[0] - lo[0]) * a;
+        img.data[p * 4 + 1] = lo[1] + (hi[1] - lo[1]) * a;
+        img.data[p * 4 + 2] = lo[2] + (hi[2] - lo[2]) * a;
+        img.data[p * 4 + 3] = 255;
+      });
+      ctx.putImageData(img, 0, 0);
+      const isOut = l === sizes.length - 2;
+      X.forEach((x, n) => {
+        const cx = (x[0] - min) / (max - min) * N, cy = (max - x[1]) / (max - min) * N;
+        ctx.beginPath(); ctx.arc(cx, cy, 3.6, 0, Math.PI * 2);
+        ctx.lineWidth = 1.4; ctx.strokeStyle = `rgb(${fg})`;
+        const filled = isOut ? s.Y[n][j] === 1 : false;
+        ctx.fillStyle = filled ? `rgb(${fg})` : `rgb(${lo})`;
+        ctx.fill(); ctx.stroke();
+      });
+    });
+  }
+
+  // ---------- render: status ----------
+  function renderStatus() {
+    const el = document.getElementById("status"), n = s.losses.length, ok = correctRows();
+    const loss = n ? s.losses[n - 1].toFixed(4) : "—";
+    el.className = "status";
+    let msg = `epoch ${n} / ${s.p.epochs} · loss ${loss} · rows correct ${ok}/4`;
+    if (n >= s.p.epochs || (n > 0 && !s.running)) {
+      if (ok === 4) { el.classList.add("done"); msg += " · solved"; }
+      else if (n >= 1000) { el.classList.add("stuck"); msg += s.preset === "n1xor" ? " · stuck: one line can't split XOR" : " · stuck: try another seed or learning rate"; }
+    }
+    el.textContent = msg;
+  }
+
+  // The steps of one neuron, filled with the current numbers.
+  function renderSteps() {
+    const [l, j] = s.neuron.split("-").map(Number);
+    const L = s.net.layers[l], isOut = l === s.net.layers.length - 1;
+    const acts = forward(s.net, s.x), inputs = acts[l], w = L.W[j], b = L.b[j];
+    const inName = k => nodeName(l, k);
+    const me = nodeName(l + 1, j);
+    const prods = inputs.map((v, k) => v * w[k]);
+    const z = prods.reduce((a, v) => a + v, b), a = sigmoid(z);
+    const c = v => `<span class="${sgn(v)}">${fmt(v)}</span>`;
+    const val = v => (l === 0 ? v : v.toFixed(2));
+
+    const gather = inputs.map((v, k) => `${inName(k)} = ${val(v)}`).join(" &nbsp; ") + " &nbsp; bias = 1<br>" +
+      w.map((wk, k) => `w${k + 1} = ${c(wk)}`).join(" &nbsp; ") + ` &nbsp; b = ${c(b)}`;
+    const mult = inputs.map((v, k) => `${inName(k)} · w${k + 1} = ${val(v)} × ${fmt(w[k])} = ${c(prods[k])}`).join("<br>") +
+      `<br>1 · b = 1 × ${fmt(b)} = ${c(b)}`;
+    const sum = `Σ = ${prods.map(fmt).join(" ")} ${fmt(b)}<br>Σ = <b>${c(z)}</b>`;
+    const act = `sigmoid(${fmt(z)}) = 1 / (1 + e<sup>${fmt(-z)}</sup>)<br>= <b>${a.toFixed(3)}</b>` +
+      (isOut ? `<br>${a.toFixed(3)} ${a >= 0.5 ? "≥" : "<"} 0.5 → predict <b>${a >= 0.5 ? 1 : 0}</b>`
+             : `<br>→ sent to the next layer as ${me}`);
+
+    let learn;
+    if (isOut) {
+      const row = X.findIndex(x => x[0] === s.x[0] && x[1] === s.x[1]);
+      const t = s.Y[row][j], d = (a - t) * a * (1 - a);
+      learn = `target ${t}, output ${a.toFixed(3)}<br>delta = (${a.toFixed(3)} − ${t}) · ${a.toFixed(3)} · ${(1 - a).toFixed(3)}<br>delta = <b>${d.toFixed(4)}</b><br>` +
+        `w1 −= ${s.lr} · ${d.toFixed(4)} · ${val(inputs[0])} = ${c(w[0] - s.lr * d * inputs[0])}`;
+    } else {
+      learn = `A hidden neuron has no target of its own.<br>Its delta = Σ(next-layer delta × weight to it)<br>× ${a.toFixed(3)} · ${(1 - a).toFixed(3)}  (its own slope)`;
+    }
+
+    const steps = [
+      ["Gather the values",
+        l === 0 ? "Collect the inputs x1, x2 and this neuron's weights. The bias is an extra input that is always 1, with weight b."
+                : "This neuron's inputs are the outputs of the hidden layer before it, plus its own weights and bias.",
+        gather],
+      ["Multiply each input by its weight", "Big weight = this input matters a lot. Sign says push up (+) or down (−).", mult],
+      ["Add them up", "The weighted sum Σ is one number that scores the input.", sum],
+      ["Run it through the activation",
+        "The sigmoid squashes Σ into 0…1. Unlike the step function it is smooth, so the network can learn through it.", act],
+      ["Learn (training only)", "Backpropagation works out how much this neuron was to blame, then nudges its weights.", learn]
+    ];
+    document.getElementById("steps").innerHTML = steps.map(([t, p, calc], i) =>
+      `<li><div class="step-head"><span class="num">${i + 1}</span><h3>${t}</h3></div><p>${p}</p><div class="calc">${calc}</div></li>`
+    ).join("");
+  }
+
+  // One full training step through the whole network, with the current numbers.
+  // Mirrors Network.forward() + Network.backward() in network.py, but only
+  // DISPLAYS the update; it does not change any weights.
+  function renderFlow() {
+    const net = s.net, nL = net.layers.length, acts = forward(net, s.x);
+    const row = X.findIndex(x => x[0] === s.x[0] && x[1] === s.x[1]);
+    const y = s.Y[row];
+    const nm = nodeName;
+    const c = v => `<span class="${sgn(v)}">${fmt(v)}</span>`;
+    const v2 = (l, v) => (l === 0 ? v : v.toFixed(2));
+    const steps = [];
+
+    // 1. input
+    steps.push(["Feed in the input",
+      "The input layer does no maths. It hands x1 and x2 to the first layer of neurons.",
+      `x1 = ${s.x[0]} &nbsp; x2 = ${s.x[1]}`]);
+
+    // 2..: forward through each layer
+    net.layers.forEach((L, i) => {
+      const isOut = i === nL - 1;
+      const lines = L.W.map((w, j) => {
+        const z = w.reduce((a, wk, k) => a + wk * acts[i][k], L.b[j]);
+        return `${nm(i + 1, j)} = sig(${w.map((wk, k) => `${fmt(wk)}·${v2(i, acts[i][k])}`).join(" ")} ${fmt(L.b[j])})` +
+          ` = sig(${fmt(z)}) = <b>${acts[i + 1][j].toFixed(3)}</b>`;
+      }).join("<br>");
+      const title = isOut ? (nL > 1 ? "Output layer combines them" : "Output layer fires")
+        : `Hidden layer${nL > 2 ? " " + (i + 1) : ""}: ${L.W.length} neurons fire`;
+      const text = isOut
+        ? (nL > 1 ? "The output neuron treats the last hidden layer's outputs as its inputs and does the same thing: weighted sum, then sigmoid."
+                  : "Each output neuron does a weighted sum of x1, x2 plus bias, then a sigmoid.")
+        : i === 0
+          ? "Each hidden neuron does its own weighted sum of x1, x2 plus bias, then a sigmoid. Their outputs are new features for the next layer."
+          : "Same again, but the inputs are now the previous hidden layer's outputs: features built out of features.";
+      steps.push([title, text, lines]);
+    });
+
+    // error
+    const out = acts[nL];
+    const sq = out.map((o, k) => (o - y[k]) ** 2);
+    const loss = sq.reduce((a, v) => a + v, 0) / sq.length;
+    steps.push(["Measure the error",
+      "Compare each output with the right answer. Squared error is big when very wrong and 0 when perfect.",
+      out.map((o, k) => `${nm(nL, k)}: target ${y[k]}, got ${o.toFixed(3)} → (${o.toFixed(3)} − ${y[k]})² = ${sq[k].toFixed(4)}`).join("<br>") +
+      `<br>loss = <b>${loss.toFixed(4)}</b>`]);
+
+    // backprop: deltas for every layer (same maths as backward() in network.py)
+    const deltas = new Array(nL);
+    deltas[nL - 1] = out.map((o, k) => (o - y[k]) * slope(o));
+    for (let i = nL - 1; i > 0; i--) {
+      const L = net.layers[i];
+      deltas[i - 1] = acts[i].map((a, j) => L.W.reduce((t, r, k) => t + r[j] * deltas[i][k], 0) * slope(a));
+    }
+    let blame = deltas[nL - 1].map((d, k) =>
+      `δ ${nm(nL, k)} = (${out[k].toFixed(3)} − ${y[k]}) · ${out[k].toFixed(3)} · ${(1 - out[k]).toFixed(3)} = <b>${d.toFixed(4)}</b>`).join("<br>");
+    // hidden layers, last one first: each gets blame from the layer above it
+    for (let i = nL - 2; i >= 0; i--) {
+      blame += "<br>" + deltas[i].map((d, j) =>
+        `δ ${nm(i + 1, j)} = (${net.layers[i + 1].W.map((r, k) => `${fmt(r[j])}·${deltas[i + 1][k].toFixed(4)}`).join(" + ")}) · ${acts[i + 1][j].toFixed(3)} · ${(1 - acts[i + 1][j]).toFixed(3)} = <b>${d.toFixed(4)}</b>`
+      ).join("<br>");
+    }
+    steps.push(["Send the blame backwards",
+      nL > 1 ? "Backpropagation. The output's error signal δ travels back along each weight, so a hidden neuron is blamed in proportion to how strongly it is wired to the output."
+             : "Each output neuron gets an error signal δ. Negative δ means \"should have been higher\", positive means \"should have been lower\".",
+      blame]);
+
+    // update
+    const total = net.layers.reduce((a, L) => a + L.W.length * (L.W[0].length + 1), 0);
+    const upd = net.layers.map((L, i) => {
+      const d = deltas[i][0], inp = acts[i][0], w = L.W[0][0];
+      return `w ${nm(i, 0)}→${nm(i + 1, 0)} = ${fmt(w)} − ${s.lr}·${d.toFixed(4)}·${v2(i, inp)} = ${c(w - s.lr * d * inp)}`;
+    }).join("<br>");
+    steps.push(["Nudge every weight",
+      `All ${total} weights and biases move a little in the direction that lowers the error: w −= lr · δ · input. One example per layer:`,
+      upd]);
+
+    // repeat
+    const n = s.losses.length;
+    steps.push(["Repeat",
+      `Do steps 1–${steps.length} for each of the 4 inputs: that is one epoch. After thousands of epochs the loss falls toward 0.`,
+      `epochs so far: ${n} / ${s.p.epochs}<br>average loss: ${n ? s.losses[n - 1].toFixed(4) : "—"}<br>rows correct: ${correctRows()}/4`]);
+
+    document.getElementById("flow").innerHTML = steps.map(([t, p, calc], i) =>
+      `<li><div class="step-head"><span class="num">${i + 1}</span><h3>${t}</h3></div><p>${p}</p><div class="calc">${calc}</div></li>`
+    ).join("");
+  }
+
+  function render() { renderDiagram(); renderWeights(); renderLoss(); renderTable(); renderMaps(); renderFlow(); renderSteps(); renderStatus(); }
+
+  // ---------- training loop (animated) ----------
+  function tick() {
+    if (!s.running) return;
+    const chunk = Math.max(10, Math.round(s.p.epochs / 200));
+    for (let i = 0; i < chunk && s.losses.length < s.p.epochs; i++) s.losses.push(trainEpoch(s.net, s.Y, s.lr));
+    if (s.losses.length >= s.p.epochs) stop();
+    render();
+    if (s.running) s.raf = requestAnimationFrame(tick);
+  }
+  function start() {
+    if (s.losses.length >= s.p.epochs) return;
+    s.running = true; document.getElementById("btnTrain").textContent = "Pause"; s.raf = requestAnimationFrame(tick);
+  }
+  function stop() {
+    s.running = false; cancelAnimationFrame(s.raf);
+    const b = document.getElementById("btnTrain");
+    if (b) b.textContent = s.losses && s.losses.length >= (s.p ? s.p.epochs : 1) ? "Done" : "Train";
+  }
+
+  // ---------- events ----------
+  document.getElementById("presets").addEventListener("click", e => {
+    const b = e.target.closest("[data-preset]"); if (!b) return;
+    s.preset = b.dataset.preset; reset();
+  });
+  document.getElementById("btnTrain").onclick = () => (s.running ? (stop(), render()) : start());
+  document.getElementById("btnEpoch").onclick = () => { if (s.losses.length < s.p.epochs) s.losses.push(trainEpoch(s.net, s.Y, s.lr)); render(); };
+  document.getElementById("btnReset").onclick = reset;
+  document.getElementById("seed").onchange = reset;
+  document.getElementById("neuron").onchange = e => { s.neuron = e.target.value; renderSteps(); };
+  document.getElementById("lr").onchange = e => { s.lr = parseFloat(e.target.value); };
+  const diagram = document.getElementById("diagram");
+  function toggleInput(t) { const g = t.closest("[data-input]"); if (!g) return; const j = +g.dataset.input; s.x[j] = 1 - s.x[j]; render(); }
+  diagram.addEventListener("click", e => toggleInput(e.target));
+  diagram.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleInput(e.target); } });
+  const tbody = document.getElementById("tbody");
+  function pickRow(t) { const r = t.closest("[data-row]"); if (!r) return; s.sel = +r.dataset.row; s.x = X[s.sel].slice(); render(); }
+  tbody.addEventListener("click", e => pickRow(e.target));
+  tbody.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pickRow(e.target); } });
+  // re-colour canvases when the theme flips
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => renderMaps());
+
+  reset();
+})();
+</script>

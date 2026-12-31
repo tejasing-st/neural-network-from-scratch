@@ -1,0 +1,533 @@
+<title>Perceptron Playground</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Layout: lab bench. Left = the neuron (diagram + math + controls). Right = what it decides (plane + truth table). Below = training log. */
+:root {
+  --bg: #f5f7fa;
+  --panel: #ffffff;
+  --fg: #17202b;
+  --muted: #5b6878;
+  --line: #d9e0e8;
+  --accent: #2456d6;
+  --pos: #2456d6;
+  --pos-soft: rgba(36, 86, 214, 0.12);
+  --neg: #d4651f;
+  --neg-soft: rgba(212, 101, 31, 0.12);
+  --ok: #1f8a4c;
+  --bad: #c43a3a;
+  --font-display: "Space Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f141b; --panel: #161d27; --fg: #e6ebf2; --muted: #93a0b2; --line: #2a3442;
+    --accent: #7ea2ff; --pos: #7ea2ff; --pos-soft: rgba(126, 162, 255, 0.16);
+    --neg: #f39a5c; --neg-soft: rgba(243, 154, 92, 0.16); --ok: #4fc483; --bad: #ff7b7b;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f141b; --panel: #161d27; --fg: #e6ebf2; --muted: #93a0b2; --line: #2a3442;
+  --accent: #7ea2ff; --pos: #7ea2ff; --pos-soft: rgba(126, 162, 255, 0.16);
+  --neg: #f39a5c; --neg-soft: rgba(243, 154, 92, 0.16); --ok: #4fc483; --bad: #ff7b7b;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 48px;
+}
+.wrap { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+header h1 { font-family: var(--font-display); font-size: 2rem; margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
+header p { margin: 4px 0 0; color: var(--muted); max-width: 68ch; }
+code, .mono { font-family: var(--font-mono); font-size: 0.92em; }
+.grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 20px; }
+@media (max-width: 900px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.panel h2 { font-family: var(--font-display); font-size: 1.05rem; margin: 0; }
+.label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600; }
+.hint { color: var(--muted); font-size: 0.85rem; margin: 0; }
+svg text { fill: var(--fg); font-family: var(--font-mono); }
+svg .muted { fill: var(--muted); }
+.diagram-box { overflow-x: auto; }
+.diagram-box svg { width: 100%; min-width: 520px; height: auto; display: block; }
+.node { fill: var(--panel); stroke: var(--fg); stroke-width: 1.5; }
+.node.on { fill: var(--accent); }
+.node-text.on { fill: var(--panel); }
+.clickable { cursor: pointer; }
+.clickable:hover .node { stroke: var(--accent); stroke-width: 2.5; }
+.edge.pos { stroke: var(--pos); }
+.edge.neg { stroke: var(--neg); }
+.wlabel.pos { fill: var(--pos); }
+.wlabel.neg { fill: var(--neg); }
+.math {
+  font-family: var(--font-mono); font-size: 0.9rem; background: var(--bg); border: 1px solid var(--line);
+  border-radius: 8px; padding: 10px 12px; overflow-x: auto; white-space: nowrap;
+}
+.math .pos { color: var(--pos); } .math .neg { color: var(--neg); }
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.field { display: flex; flex-direction: column; gap: 4px; }
+select, button {
+  font: inherit; font-size: 0.9rem; border-radius: 7px; border: 1px solid var(--line);
+  background: var(--panel); color: var(--fg); padding: 7px 12px;
+}
+button { cursor: pointer; font-weight: 500; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--panel); }
+button:hover { border-color: var(--accent); }
+button:focus-visible, select:focus-visible, input:focus-visible, .clickable:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sliders { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.slider { display: flex; flex-direction: column; gap: 2px; }
+.slider .top { display: flex; justify-content: space-between; font-size: 0.85rem; }
+.slider input { width: 100%; accent-color: var(--accent); }
+.status {
+  font-family: var(--font-mono); font-size: 0.85rem; padding: 8px 12px; border-radius: 7px;
+  background: var(--pos-soft); color: var(--fg);
+}
+.status.done { background: color-mix(in srgb, var(--ok) 15%, transparent); }
+.status.stuck { background: var(--neg-soft); }
+.plane-box svg { width: 100%; max-width: 380px; height: auto; display: block; margin: 0 auto; }
+.region { fill: var(--pos-soft); }
+.boundary { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 4; }
+.axis { stroke: var(--line); stroke-width: 1; }
+.pt1 { fill: var(--pos); } .pt0 { fill: var(--panel); stroke: var(--fg); stroke-width: 1.5; }
+.wrongring { fill: none; stroke: var(--bad); stroke-width: 2.5; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.8rem; color: var(--muted); justify-content: center; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+.table-box { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-family: var(--font-mono); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+th { text-align: left; font-family: var(--font-body); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--line); }
+td { padding: 6px 8px; border-bottom: 1px solid var(--line); }
+tr.next td { background: var(--pos-soft); }
+.ok { color: var(--ok); font-weight: 600; } .bad { color: var(--bad); font-weight: 600; }
+.bottom { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 20px; }
+@media (max-width: 900px) { .bottom { grid-template-columns: minmax(0, 1fr); } }
+.log { font-family: var(--font-mono); font-size: 0.8rem; max-height: 260px; overflow: auto; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.log li { padding: 3px 6px; border-radius: 4px; white-space: nowrap; }
+.log li.upd { background: var(--neg-soft); }
+.log li.epoch { color: var(--muted); border-top: 1px dashed var(--line); padding-top: 6px; margin-top: 4px; }
+.bars { display: flex; flex-direction: column; gap: 4px; font-family: var(--font-mono); font-size: 0.8rem; }
+.bar-row { display: grid; grid-template-columns: 34px 1fr 16px; gap: 8px; align-items: center; }
+.bar { height: 10px; border-radius: 3px; background: var(--neg); }
+.bar.zero { background: var(--ok); width: 4px !important; }
+.empty { color: var(--muted); font-size: 0.85rem; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.steps li { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); min-width: 0; }
+.step-head { display: flex; align-items: center; gap: 8px; }
+.steps .num { font-family: var(--font-display); font-weight: 700; flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: var(--panel); display: grid; place-items: center; font-size: 0.85rem; }
+.steps h3 { margin: 0; font-family: var(--font-display); font-size: 0.95rem; }
+.steps p { margin: 0; font-size: 0.83rem; color: var(--muted); }
+.calc { font-family: var(--font-mono); font-size: 0.8rem; line-height: 1.7; overflow-x: auto; white-space: nowrap; }
+.calc .pos { color: var(--pos); } .calc .neg { color: var(--neg); }
+.hold-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; }
+.hold { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.hold h3 { margin: 0; font-family: var(--font-display); font-size: 0.98rem; }
+.hold td.mean { font-family: var(--font-body); font-size: 0.82rem; color: var(--muted); white-space: normal; min-width: 180px; }
+.hold td .pos { color: var(--pos); } .hold td .neg { color: var(--neg); }
+.kind { display: inline-block; font-family: var(--font-body); font-size: 0.7rem; font-weight: 600; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+.kind.learned { background: var(--pos-soft); color: var(--pos); }
+.kind.fixed { background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
+.kind.temp { background: var(--neg-soft); color: var(--neg); }
+.memory { display: flex; flex-wrap: wrap; gap: 8px 24px; padding: 12px 14px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); font-size: 0.88rem; }
+.memory b { font-family: var(--font-mono); }
+.memory div { min-width: 0; }
+@media (prefers-reduced-motion: no-preference) { .edge, .bar { transition: stroke-width .25s, width .25s; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Perceptron Playground</h1>
+    <p>A live copy of <code>perceptron.py</code>: same starting weights, same learning rule. Train it on a logic gate one sample at a time and watch the weights, the math and the decision line move.</p>
+  </header>
+
+  <div class="grid">
+    <section class="panel" aria-label="The neuron">
+      <h2>The neuron</h2>
+      <p class="hint">Click <b>x1</b> or <b>x2</b> to flip the input between 0 and 1.</p>
+      <div class="diagram-box"><svg id="diagram" viewBox="0 0 640 300" role="img" aria-label="Perceptron diagram"></svg></div>
+      <div>
+        <div class="label">Forward pass</div>
+        <div class="math" id="math"></div>
+      </div>
+
+      <div class="controls">
+        <div class="field">
+          <label class="label" for="gate">Gate</label>
+          <select id="gate">
+            <option value="AND">AND</option>
+            <option value="OR">OR</option>
+            <option value="XOR">XOR</option>
+          </select>
+        </div>
+        <div class="field">
+          <label class="label" for="lr">Learning rate</label>
+          <select id="lr">
+            <option value="0.05">0.05</option>
+            <option value="0.1" selected>0.1</option>
+            <option value="0.25">0.25</option>
+            <option value="0.5">0.5</option>
+          </select>
+        </div>
+        <button id="btnStep" class="primary">Train 1 sample</button>
+        <button id="btnEpoch">Train 1 epoch</button>
+        <button id="btnAll">Train up to 20 epochs</button>
+        <button id="btnReset">Reset</button>
+      </div>
+      <div class="status" id="status"></div>
+
+      <div>
+        <div class="label">Or set weights by hand</div>
+        <div class="sliders">
+          <div class="slider"><div class="top"><label for="w1">w1</label><span class="mono" id="w1v"></span></div><input id="w1" type="range" min="-1" max="1" step="0.01"></div>
+          <div class="slider"><div class="top"><label for="w2">w2</label><span class="mono" id="w2v"></span></div><input id="w2" type="range" min="-1" max="1" step="0.01"></div>
+          <div class="slider"><div class="top"><label for="bias">bias</label><span class="mono" id="bv"></span></div><input id="bias" type="range" min="-1" max="1" step="0.01"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" aria-label="What it decides">
+      <h2>Decision line</h2>
+      <p class="hint">Shaded side: perceptron outputs 1. Dashed line: <code>w1·x1 + w2·x2 + b = 0</code>. Red ring: wrong answer.</p>
+      <div class="plane-box"><svg id="plane" viewBox="0 0 320 320" role="img" aria-label="Decision boundary plot"></svg></div>
+      <div class="legend">
+        <span><i class="sw" style="background:var(--pos)"></i>target 1</span>
+        <span><i class="sw" style="background:var(--panel);border:1.5px solid var(--fg)"></i>target 0</span>
+        <span><i class="sw" style="border:2.5px solid var(--bad)"></i>wrong</span>
+      </div>
+      <div class="table-box">
+        <table>
+          <thead><tr><th>x1</th><th>x2</th><th>target</th><th>Σ</th><th>output</th><th></th></tr></thead>
+          <tbody id="truth"></tbody>
+        </table>
+      </div>
+      <p class="hint">Highlighted row = next sample to train on.</p>
+    </section>
+  </div>
+
+  <section class="panel" aria-label="What a perceptron holds">
+    <h2>What a perceptron holds</h2>
+    <p class="hint">
+      <span class="kind learned">learned</span> = stored and changed by training, kept afterwards.
+      <span class="kind fixed">fixed</span> = a rule we chose, never changes.
+      <span class="kind temp">per input</span> = worked out fresh for each input, then thrown away.
+    </p>
+    <div class="hold-grid">
+      <div class="hold">
+        <h3>The neuron (the Σ circle)</h3>
+        <div class="table-box"><table>
+          <thead><tr><th>Holds</th><th>Kind</th><th>Now</th><th>What it means</th></tr></thead>
+          <tbody id="holdNeuron"></tbody>
+        </table></div>
+      </div>
+      <div class="hold">
+        <h3>The connections (the lines into Σ)</h3>
+        <div class="table-box"><table>
+          <thead><tr><th>Connection</th><th>Stores</th><th>Carries now</th><th>What it means</th></tr></thead>
+          <tbody id="holdEdges"></tbody>
+        </table></div>
+      </div>
+    </div>
+    <div class="memory" id="memory"></div>
+  </section>
+
+  <section class="panel" aria-label="How a perceptron works">
+    <h2>How a perceptron works, step by step</h2>
+    <p class="hint">Live numbers for the input shown in the diagram. Click x1 / x2, move a slider or train, and every step recalculates.</p>
+    <ol class="steps" id="steps"></ol>
+  </section>
+
+  <div class="bottom">
+    <section class="panel" aria-label="Training log">
+      <h2>Training log</h2>
+      <p class="hint">Newest first. Orange rows changed the weights: <code>w += lr · (target − output) · x</code>.</p>
+      <ol class="log" id="log"></ol>
+    </section>
+    <section class="panel" aria-label="Mistakes per epoch">
+      <h2>Mistakes per epoch</h2>
+      <div class="bars" id="bars"></div>
+      <p class="hint" id="gateNote"></p>
+    </section>
+  </div>
+</div>
+
+<script>
+(function () {
+  // Same data and starting point as perceptron.py (seed 0).
+  const X = [[0, 0], [0, 1], [1, 0], [1, 1]];
+  const GATES = { AND: [0, 0, 0, 1], OR: [0, 1, 1, 1], XOR: [0, 1, 1, 0] };
+  const INIT_W = [0.13696169, -0.23021329];
+  const NOTES = {
+    AND: "AND: only (1,1) is 1. One straight line can cut that corner off, so the perceptron learns it.",
+    OR: "OR: only (0,0) is 0. Also one line, also learnable.",
+    XOR: "XOR: the 1s sit on opposite corners. No single straight line separates them, so mistakes never reach 0. This needs a hidden layer (Step 2)."
+  };
+
+  const s = {};
+  function reset() {
+    s.w = INIT_W.slice(); s.b = 0;
+    s.lr = parseFloat(document.getElementById("lr").value);
+    s.gate = document.getElementById("gate").value;
+    s.idx = 0; s.epoch = 1; s.mistakes = 0; s.history = []; s.log = [];
+    s.x = [1, 1]; s.converged = false;
+    render();
+  }
+
+  const step = z => (z >= 0 ? 1 : 0);
+  const sum = x => s.w[0] * x[0] + s.w[1] * x[1] + s.b;
+  const clean = v => (Math.abs(v) < 0.005 ? 0 : v);
+  const fmt = v => { v = clean(v); return (v >= 0 ? "+" : "") + v.toFixed(2); };
+  const sign = v => (clean(v) >= 0 ? "pos" : "neg");
+
+  // One call = one sample, exactly like the inner loop of Perceptron.train().
+  function trainOne() {
+    const y = GATES[s.gate];
+    const x = X[s.idx], target = y[s.idx];
+    const z = sum(x), pred = step(z), err = target - pred;
+    s.x = x.slice();
+    if (err !== 0) {
+      s.mistakes++;
+      s.w[0] += s.lr * err * x[0];
+      s.w[1] += s.lr * err * x[1];
+      s.b += s.lr * err;
+      s.log.push({ kind: "upd", text: `E${s.epoch} (${x}) target ${target} got ${pred} err ${err > 0 ? "+1" : "-1"} → w=[${fmt(s.w[0])}, ${fmt(s.w[1])}] b=${fmt(s.b)}` });
+    } else {
+      s.log.push({ kind: "ok", text: `E${s.epoch} (${x}) target ${target} got ${pred} ✓ no change` });
+    }
+    s.idx++;
+    if (s.idx === X.length) {
+      s.history.push(s.mistakes);
+      s.log.push({ kind: "epoch", text: `— epoch ${s.epoch} done: ${s.mistakes} mistake(s)` });
+      if (s.mistakes === 0) s.converged = true;
+      s.idx = 0; s.epoch++; s.mistakes = 0;
+    }
+  }
+  function trainEpoch() { do { trainOne(); } while (s.idx !== 0); }
+  function trainAll() { for (let i = 0; i < 20 && !s.converged; i++) trainEpoch(); }
+
+  // ---------- rendering ----------
+  function renderDiagram() {
+    const z = sum(s.x), out = step(z);
+    const nx = 330, ny = 150, nr = 46;
+    const inputs = [
+      { id: 0, label: "x1", val: s.x[0], y: 60, w: s.w[0], wl: "w1" },
+      { id: 1, label: "x2", val: s.x[1], y: 150, w: s.w[1], wl: "w2" },
+      { id: 2, label: "1", val: 1, y: 240, w: s.b, wl: "b" }
+    ];
+    let h = "";
+    inputs.forEach(n => {
+      const width = 1.5 + 6 * Math.min(Math.abs(n.w), 1);
+      const mx = (70 + nx) / 2, my = (n.y + ny) / 2;
+      const tip = n.id === 2
+        ? `Bias connection. Stores b = ${fmt(n.w)} (learned). Carries 1 × b = ${fmt(n.w)}.`
+        : `${n.label} → Σ. Stores weight ${n.wl} = ${fmt(n.w)} (learned). Carries ${n.label} × ${n.wl} = ${n.val} × ${fmt(n.w)} = ${fmt(n.val * n.w)}.`;
+      h += `<line class="edge ${sign(n.w)}" x1="92" y1="${n.y}" x2="${nx - nr}" y2="${ny}" stroke-width="${width}" stroke-linecap="round"><title>${tip}</title></line>`;
+      h += `<text class="wlabel ${sign(n.w)}" x="${mx + 6}" y="${my - 8}" font-size="13" font-weight="600">${n.wl}=${fmt(n.w)}</text>`;
+    });
+    inputs.forEach(n => {
+      const on = n.val === 1 && n.id !== 2;
+      const click = n.id !== 2;
+      h += `<g ${click ? `class="clickable" data-input="${n.id}" tabindex="0" role="button" aria-label="Toggle ${n.label}"` : ""}>`;
+      h += `<circle class="node ${on ? "on" : ""}" cx="70" cy="${n.y}" r="22"/>`;
+      h += `<text class="node-text ${on ? "on" : ""}" x="70" y="${n.y + 5}" text-anchor="middle" font-size="14" font-weight="600">${n.id === 2 ? "1" : n.val}</text>`;
+      h += `</g>`;
+      h += `<text class="muted" x="70" y="${n.y - 28}" text-anchor="middle" font-size="12">${n.id === 2 ? "bias" : n.label}</text>`;
+    });
+    // neuron
+    h += `<circle class="node" cx="${nx}" cy="${ny}" r="${nr}"><title>Neuron. Holds bias b = ${fmt(s.b)} (learned) and the step rule (fixed). Right now Σ = ${fmt(z)}, output = ${out} (per input).</title></circle>`;
+    h += `<text x="${nx}" y="${ny - 6}" text-anchor="middle" font-size="20" font-weight="600">Σ</text>`;
+    h += `<text x="${nx}" y="${ny + 18}" text-anchor="middle" font-size="14">${fmt(z)}</text>`;
+    h += `<text class="muted" x="${nx}" y="${ny + nr + 20}" text-anchor="middle" font-size="12">weighted sum</text>`;
+    // step box
+    const bx = 430, by = 115, bw = 90, bh = 70;
+    h += `<line class="axis" x1="${nx + nr}" y1="${ny}" x2="${bx}" y2="${ny}" style="stroke:var(--fg)"/>`;
+    h += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="6" class="node"/>`;
+    const sx = v => bx + bw / 2 + Math.max(-1, Math.min(1, v)) * (bw / 2 - 8);
+    const hi = by + 16, lo = by + bh - 14;
+    h += `<polyline points="${bx + 8},${lo} ${bx + bw / 2},${lo} ${bx + bw / 2},${hi} ${bx + bw - 8},${hi}" fill="none" style="stroke:var(--muted)" stroke-width="2"/>`;
+    h += `<circle cx="${sx(z)}" cy="${out ? hi : lo}" r="5" style="fill:var(--accent)"/>`;
+    h += `<text class="muted" x="${bx + bw / 2}" y="${by + bh + 20}" text-anchor="middle" font-size="12">step(Σ)</text>`;
+    // output
+    h += `<line x1="${bx + bw}" y1="${ny}" x2="568" y2="${ny}" style="stroke:var(--fg)" stroke-width="1.5"/>`;
+    h += `<circle class="node ${out ? "on" : ""}" cx="592" cy="${ny}" r="24"/>`;
+    h += `<text class="node-text ${out ? "on" : ""}" x="592" y="${ny + 6}" text-anchor="middle" font-size="16" font-weight="600">${out}</text>`;
+    h += `<text class="muted" x="592" y="${ny - 32}" text-anchor="middle" font-size="12">output</text>`;
+    document.getElementById("diagram").innerHTML = h;
+
+    const t = (w, x) => `<span class="${sign(w)}">${fmt(w)}</span>·${x}`;
+    document.getElementById("math").innerHTML =
+      `Σ = ${t(s.w[0], s.x[0])} + ${t(s.w[1], s.x[1])} <span class="${sign(s.b)}">${fmt(s.b)}</span> = <b>${fmt(z)}</b> &nbsp;→&nbsp; step(${fmt(z)}) = <b>${out}</b> &nbsp;<span style="color:var(--muted)">(${z >= 0 ? "Σ ≥ 0, fires" : "Σ < 0, quiet"})</span>`;
+  }
+
+  function renderPlane() {
+    const lo = -0.5, hi = 1.5, P0 = 30, P1 = 300;
+    const px = v => P0 + (v - lo) / (hi - lo) * (P1 - P0);
+    const py = v => P1 - (v - lo) / (hi - lo) * (P1 - P0);
+    const [w1, w2] = s.w, b = s.b;
+    const f = (a, c) => w1 * a + w2 * c + b;
+    // Clip the square to the half-plane f >= 0 (one Sutherland–Hodgman pass).
+    const sq = [[lo, lo], [hi, lo], [hi, hi], [lo, hi]];
+    const poly = [], seg = [];
+    for (let i = 0; i < 4; i++) {
+      const A = sq[i], B = sq[(i + 1) % 4], fa = f(...A), fb = f(...B);
+      if (fa >= 0) poly.push(A);
+      if ((fa >= 0) !== (fb >= 0)) {
+        const t = fa / (fa - fb), I = [A[0] + t * (B[0] - A[0]), A[1] + t * (B[1] - A[1])];
+        poly.push(I); seg.push(I);
+      }
+    }
+    let h = "";
+    if (poly.length) h += `<polygon class="region" points="${poly.map(p => px(p[0]) + "," + py(p[1])).join(" ")}"/>`;
+    h += `<rect x="${P0}" y="${P0}" width="${P1 - P0}" height="${P1 - P0}" fill="none" class="axis" style="stroke:var(--line)"/>`;
+    [0, 1].forEach(v => {
+      h += `<line class="axis" x1="${px(v)}" y1="${P0}" x2="${px(v)}" y2="${P1}"/><line class="axis" x1="${P0}" y1="${py(v)}" x2="${P1}" y2="${py(v)}"/>`;
+      h += `<text class="muted" x="${px(v)}" y="${P1 + 16}" text-anchor="middle" font-size="11">${v}</text>`;
+      h += `<text class="muted" x="${P0 - 10}" y="${py(v) + 4}" text-anchor="middle" font-size="11">${v}</text>`;
+    });
+    h += `<text class="muted" x="${P1}" y="${P1 + 16}" text-anchor="end" font-size="11">x1 →</text>`;
+    h += `<text class="muted" x="${P0 - 4}" y="${P0 - 8}" font-size="11">x2 ↑</text>`;
+    if (seg.length === 2) h += `<line class="boundary" x1="${px(seg[0][0])}" y1="${py(seg[0][1])}" x2="${px(seg[1][0])}" y2="${py(seg[1][1])}"/>`;
+    const y = GATES[s.gate];
+    X.forEach((x, i) => {
+      const pred = step(sum(x));
+      h += `<circle class="${y[i] ? "pt1" : "pt0"}" cx="${px(x[0])}" cy="${py(x[1])}" r="9"/>`;
+      if (pred !== y[i]) h += `<circle class="wrongring" cx="${px(x[0])}" cy="${py(x[1])}" r="15"/>`;
+    });
+    document.getElementById("plane").innerHTML = h;
+  }
+
+  function renderTable() {
+    const y = GATES[s.gate];
+    document.getElementById("truth").innerHTML = X.map((x, i) => {
+      const z = sum(x), p = step(z), ok = p === y[i];
+      return `<tr class="${i === s.idx ? "next" : ""}"><td>${x[0]}</td><td>${x[1]}</td><td>${y[i]}</td><td>${fmt(z)}</td><td>${p}</td><td class="${ok ? "ok" : "bad"}">${ok ? "ok" : "wrong"}</td></tr>`;
+    }).join("");
+  }
+
+  function renderLog() {
+    const el = document.getElementById("log");
+    el.innerHTML = s.log.length
+      ? s.log.slice().reverse().slice(0, 120).map(e => `<li class="${e.kind}">${e.text}</li>`).join("")
+      : `<li class="empty">Nothing yet. Press “Train 1 sample”.</li>`;
+    const bars = document.getElementById("bars");
+    bars.innerHTML = s.history.length
+      ? s.history.map((m, i) => `<div class="bar-row"><span>E${i + 1}</span><div class="bar ${m ? "" : "zero"}" style="width:${m * 25}%"></div><span>${m}</span></div>`).join("")
+      : `<span class="empty">Finish an epoch to see a bar.</span>`;
+    document.getElementById("gateNote").textContent = NOTES[s.gate];
+  }
+
+  function renderStatus() {
+    const el = document.getElementById("status");
+    const correct = X.filter((x, i) => step(sum(x)) === GATES[s.gate][i]).length;
+    el.className = "status";
+    if (s.converged) { el.classList.add("done"); el.textContent = `Converged after ${s.history.length} epoch(s). Accuracy ${correct}/4.`; }
+    else if (s.gate === "XOR" && s.history.length >= 6) { el.classList.add("stuck"); el.textContent = `${s.history.length} epochs and still wrong. Accuracy ${correct}/4. A single line can't solve XOR.`; }
+    else el.textContent = `Epoch ${s.epoch} · next sample #${s.idx + 1} (${X[s.idx]}) · mistakes this epoch: ${s.mistakes} · accuracy ${correct}/4`;
+  }
+
+  function renderSliders() {
+    const set = (id, v, lbl) => { document.getElementById(id).value = v; document.getElementById(lbl).textContent = fmt(v); };
+    set("w1", s.w[0], "w1v"); set("w2", s.w[1], "w2v"); set("bias", s.b, "bv");
+  }
+
+  // The five steps of one perceptron, filled with the current numbers.
+  function renderSteps() {
+    const y = GATES[s.gate];
+    const row = X.findIndex(x => x[0] === s.x[0] && x[1] === s.x[1]);
+    const target = y[row];
+    const [x1, x2] = s.x, [w1, w2] = s.w, b = s.b;
+    const p1 = w1 * x1, p2 = w2 * x2, z = p1 + p2 + b, out = step(z), err = target - out;
+    const c = v => `<span class="${sign(v)}">${fmt(v)}</span>`;
+    let learn;
+    if (err === 0) {
+      learn = `target ${target}, output ${out}<br>error = ${target} − ${out} = 0<br>correct → weights stay the same`;
+    } else {
+      const e = err > 0 ? "+1" : "−1";
+      learn = `target ${target}, output ${out}<br>error = ${target} − ${out} = ${e}<br>` +
+        `w1 = ${fmt(w1)} + ${s.lr}·(${e})·${x1} = ${c(w1 + s.lr * err * x1)}<br>` +
+        `w2 = ${fmt(w2)} + ${s.lr}·(${e})·${x2} = ${c(w2 + s.lr * err * x2)}<br>` +
+        `b&nbsp; = ${fmt(b)} + ${s.lr}·(${e}) = ${c(b + s.lr * err)}`;
+    }
+    const steps = [
+      ["Gather the values",
+        "Collect the inputs and their weights. The bias acts like an extra input that is always 1, with weight b.",
+        `x1 = ${x1} &nbsp; x2 = ${x2} &nbsp; bias = 1<br>w1 = ${c(w1)} &nbsp; w2 = ${c(w2)} &nbsp; b = ${c(b)}`],
+      ["Multiply each input by its weight",
+        "The weight says how much that input matters, and whether it pushes the answer up (+) or down (−).",
+        `x1 · w1 = ${x1} × ${fmt(w1)} = ${c(p1)}<br>x2 · w2 = ${x2} × ${fmt(w2)} = ${c(p2)}<br>1 · b &nbsp;= 1 × ${fmt(b)} = ${c(b)}`],
+      ["Add them up",
+        "The weighted sum Σ is one number that scores the input.",
+        `Σ = ${fmt(p1)} ${fmt(p2)} ${fmt(b)}<br>Σ = <b>${c(z)}</b>`],
+      ["Run it through the activation",
+        "The step function turns the score into a yes/no answer: 1 if Σ ≥ 0, otherwise 0.",
+        `step(${fmt(z)}) = <b>${out}</b><br>${z >= 0 ? "Σ ≥ 0 → fires" : "Σ < 0 → stays quiet"}`],
+      ["Learn from the mistake (training only)",
+        "Compare with the right answer. If wrong, nudge each weight: w += lr · error · x.",
+        learn]
+    ];
+    document.getElementById("steps").innerHTML = steps.map(([t, p, calc], i) =>
+      `<li><div class="step-head"><span class="num">${i + 1}</span><h3>${t}</h3></div><p>${p}</p><div class="calc">${calc}</div></li>`
+    ).join("");
+  }
+
+  // What lives in the neuron vs. in the connections, with current values.
+  function renderHold() {
+    const [x1, x2] = s.x, [w1, w2] = s.w, b = s.b;
+    const z = sum(s.x), out = step(z);
+    const c = v => `<span class="${sign(v)}">${fmt(v)}</span>`;
+    const K = { learned: `<span class="kind learned">learned</span>`, fixed: `<span class="kind fixed">fixed</span>`, temp: `<span class="kind temp">per input</span>` };
+
+    const neuron = [
+      ["bias b", K.learned, c(b),
+        "How eager the neuron is to fire. Positive b = fires easily, negative b = needs strong input first. (Drawn as a line from a constant 1, but it belongs to the neuron.)"],
+      ["activation rule", K.fixed, "step: Σ ≥ 0 → 1",
+        "How a score becomes an answer. We picked it; training never changes it."],
+      ["weighted sum Σ", K.temp, c(z),
+        "The score for the current input. Recalculated every time, not remembered."],
+      ["output", K.temp, `<b>${out}</b>`,
+        "The answer for the current input. Sent onward (or to the next layer in a network)."]
+    ];
+    const edges = [
+      ["x1 → Σ", `w1 = ${c(w1)}`, `${x1} × ${fmt(w1)} = ${c(x1 * w1)}`,
+        "How much x1 matters, and which way it pushes: + toward 1, − toward 0. Bigger |w| = louder."],
+      ["x2 → Σ", `w2 = ${c(w2)}`, `${x2} × ${fmt(w2)} = ${c(x2 * w2)}`,
+        "Same for x2. When x2 = 0 the connection carries 0, whatever its weight."],
+      ["1 → Σ (bias)", `b = ${c(b)}`, `1 × ${fmt(b)} = ${c(b)}`,
+        "The bias shown as a connection from an input that is always 1. Same number as the neuron's bias."]
+    ];
+    const row = r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td class="mean">${r[3]}</td></tr>`;
+    document.getElementById("holdNeuron").innerHTML = neuron.map(row).join("");
+    document.getElementById("holdEdges").innerHTML = edges.map(row).join("");
+    document.getElementById("memory").innerHTML =
+      `<div>Everything this perceptron knows about <b>${s.gate}</b>:<br><b>w1 = ${fmt(w1)}, w2 = ${fmt(w2)}, b = ${fmt(b)}</b></div>` +
+      `<div>It does <b>not</b> keep: the training data, past inputs, past answers, or the learning rate (that is a training setting, not knowledge).</div>` +
+      `<div>Copy those 3 numbers into a fresh perceptron and it answers exactly the same.</div>`;
+  }
+
+  function render() { renderDiagram(); renderHold(); renderSteps(); renderPlane(); renderTable(); renderLog(); renderStatus(); renderSliders(); }
+
+  // ---------- events ----------
+  const diagram = document.getElementById("diagram");
+  function toggle(target) {
+    const g = target.closest("[data-input]");
+    if (!g) return;
+    const i = +g.dataset.input; s.x[i] = 1 - s.x[i]; render();
+  }
+  diagram.addEventListener("click", e => toggle(e.target));
+  diagram.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(e.target); } });
+  document.getElementById("btnStep").onclick = () => { trainOne(); render(); };
+  document.getElementById("btnEpoch").onclick = () => { trainEpoch(); render(); };
+  document.getElementById("btnAll").onclick = () => { trainAll(); render(); };
+  document.getElementById("btnReset").onclick = reset;
+  document.getElementById("gate").onchange = reset;
+  document.getElementById("lr").onchange = e => { s.lr = parseFloat(e.target.value); render(); };
+  [["w1", v => (s.w[0] = v)], ["w2", v => (s.w[1] = v)], ["bias", v => (s.b = v)]].forEach(([id, fn]) =>
+    document.getElementById(id).addEventListener("input", e => { fn(parseFloat(e.target.value)); s.converged = false; render(); }));
+
+  reset();
+})();
+</script>
