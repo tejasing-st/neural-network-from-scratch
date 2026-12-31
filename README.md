@@ -2,7 +2,7 @@
 
 A step-by-step introduction to neural networks, written for clarity rather than speed. It goes from a single perceptron to a multi-layer network trained with backpropagation. Each step has Python code (NumPy only) and an interactive browser visualization.
 
-**Live demo:** https://tejasing89.github.io/neural-network-from-scratch/
+**Live demo:** https://tejasing-st.github.io/neural-network-from-scratch/
 
 ## Contents
 
